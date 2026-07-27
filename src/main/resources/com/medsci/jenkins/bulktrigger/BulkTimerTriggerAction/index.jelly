@@ -247,9 +247,9 @@
         <div class="section-label">🔍 模糊匹配 Job</div>
         <form method="get" action="." style="margin:0;padding:0;">
           <div class="search-row">
-            <input type="text" name="pattern" value="${request.getParameter('pattern')}" placeholder="正则表达式，例如: edc-.*" size="36"/>
+            <input type="text" name="pattern" value="${request.getParameter('pattern')}" placeholder="多个关键字用逗号或空格分隔，例如: edc, pay-api" size="36"/>
             <button type="submit" class="green-btn" title="点击搜索匹配的 Job">🔍 搜索</button>
-            <span class="hint">输入正则表达式，匹配到的 Job 会显示在下方的列表中</span>
+            <span class="hint">关键字匹配 Job 名称任意位置（不区分大小写），可同时输入多个关键字匹配多个项目；留空显示全部</span>
           </div>
         </form>
 

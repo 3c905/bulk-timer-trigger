@@ -22,7 +22,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.logging.Logger;
-import java.util.regex.Pattern;
 
 /**
  * Jenkins 批量定时构建设置插件
@@ -30,7 +29,7 @@ import java.util.regex.Pattern;
  * 访问地址: {JENKINS_URL}/bulk-timer-trigger
  *
  * 功能：
- *   1. 输入正则模糊匹配 Job，勾选需要设置的具体 Job
+ *   1. 输入关键字模糊匹配 Job（支持多个关键字，包含匹配，关键字可在名称任意位置），勾选需要设置的具体 Job
  *   2. 定时时间默认当天晚上 21:00，允许修改，验证格式并给出错误提示
  *   3. 预览确认：展示哪些 Job 将在何时（年月日小时分钟）被执行
  *
@@ -128,16 +127,17 @@ public class BulkTimerTriggerAction implements RootAction {
 
     /**
      * 搜索匹配的 Job（供 Jelly 页面展示）
+     *
+     * 模糊匹配规则：输入按分隔符（英文/中文逗号、分号、顿号、竖线、空白）拆成多个关键字，
+     * Job 全名包含任一关键字即命中（不区分大小写，关键字可出现在名称任意位置，不限于开头）。
+     * 输入为空时匹配全部 Job。
      */
     public List<JobMatch> searchJobs(String pattern) {
         List<JobMatch> result = new ArrayList<>();
-        Pattern regex = null;
-        if (pattern != null && !pattern.isEmpty()) {
-            regex = Pattern.compile(pattern);
-        }
+        List<String> keywords = parseKeywords(pattern);
         Jenkins jenkins = Jenkins.get();
         for (AbstractProject<?, ?> job : jenkins.getAllItems(AbstractProject.class)) {
-            if (regex == null || regex.matcher(job.getFullName()).find()) {
+            if (matchesKeywords(job.getFullName(), keywords)) {
                 String currentCron = "";
                 for (Trigger<?> t : job.getTriggers().values()) {
                     if (t instanceof TimerTrigger) {
@@ -149,6 +149,39 @@ public class BulkTimerTriggerAction implements RootAction {
             }
         }
         return result;
+    }
+
+    /**
+     * 将用户输入解析为关键字列表（已转小写），空输入返回空列表
+     */
+    private static List<String> parseKeywords(String pattern) {
+        List<String> keywords = new ArrayList<>();
+        if (pattern == null) {
+            return keywords;
+        }
+        for (String token : pattern.split("[,，;；、|\\s]+")) {
+            String kw = token.trim();
+            if (!kw.isEmpty()) {
+                keywords.add(kw.toLowerCase());
+            }
+        }
+        return keywords;
+    }
+
+    /**
+     * 模糊匹配：关键字列表为空时命中全部；否则 Job 全名包含任一关键字即命中（不区分大小写）
+     */
+    private static boolean matchesKeywords(String fullName, List<String> keywords) {
+        if (keywords.isEmpty()) {
+            return true;
+        }
+        String lowerName = fullName.toLowerCase();
+        for (String kw : keywords) {
+            if (lowerName.contains(kw)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -297,13 +330,10 @@ public class BulkTimerTriggerAction implements RootAction {
         int success = 0;
         int fail = 0;
 
-        Pattern regex = null;
-        if (pattern != null && !pattern.isEmpty()) {
-            regex = Pattern.compile(pattern);
-        }
+        List<String> keywords = parseKeywords(pattern);
 
         for (AbstractProject<?, ?> job : jenkins.getAllItems(AbstractProject.class)) {
-            if (regex != null && !regex.matcher(job.getFullName()).find()) {
+            if (!matchesKeywords(job.getFullName(), keywords)) {
                 continue;
             }
             try {
