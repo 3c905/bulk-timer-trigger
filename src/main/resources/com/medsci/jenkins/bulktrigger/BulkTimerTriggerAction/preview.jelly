@@ -147,8 +147,7 @@
             <j:if test="${reloadParam != null &amp;&amp; reloadParam.equals('on')}">
               <input type="hidden" name="reload" value="on"/>
             </j:if>
-            <button type="submit" class="green-btn"
-                   onclick="return confirm('确认对选中的 Job 设置定时构建？');">✅ 确认执行</button>
+            <button type="submit" class="green-btn">✅ 确认执行</button>
           </form>
           <a href="." class="green-btn" onclick="if (history.length &gt; 1) { history.back(); return false; } return true;">↩ 返回修改</a>
         </div>
