@@ -1,26 +1,31 @@
 package com.medsci.jenkins.bulktrigger;
 
 import hudson.Extension;
-import hudson.model.RootAction;
 import hudson.model.AbstractProject;
+import hudson.model.RootAction;
+import hudson.scheduler.CronTabList;
 import hudson.triggers.TimerTrigger;
 import hudson.triggers.Trigger;
 import hudson.triggers.TriggerDescriptor;
+import hudson.util.VersionNumber;
 import jenkins.model.Jenkins;
 import org.kohsuke.stapler.StaplerRequest2;
 import org.kohsuke.stapler.StaplerResponse2;
-
 import org.kohsuke.stapler.verb.POST;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.logging.Level;
 import java.util.logging.Logger;
 
 /**
@@ -29,7 +34,7 @@ import java.util.logging.Logger;
  * 访问地址: {JENKINS_URL}/bulk-timer-trigger
  *
  * 功能：
- *   1. 输入关键字模糊匹配 Job（支持多个关键字，包含匹配，关键字可在名称任意位置），勾选需要设置的具体 Job
+ *   1. 输入关键字模糊匹配 Job（支持多个关键字，包含匹配，关键字可在名称任意位置），默认全选匹配的 Job
  *   2. 定时时间默认当天晚上 21:00，允许修改，验证格式并给出错误提示
  *   3. 预览确认：展示哪些 Job 将在何时（年月日小时分钟）被执行
  *
@@ -42,10 +47,11 @@ public class BulkTimerTriggerAction implements RootAction {
 
     private static final DateTimeFormatter INPUT_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
     private static final DateTimeFormatter DISPLAY_FMT = DateTimeFormatter.ofPattern("yyyy年MM月dd日 HH时mm分");
+    private static final String KEYWORD_SPLIT_REGEX = "[,，;；、|\\s]+";
+    private static final long RELOAD_DELAY_MS = 2000L;
 
     @Override
     public String getIconFileName() {
-        // 使用 Jenkins 核心内置的 clock 图标，避免依赖 ionicons-api
         return "clock";
     }
 
@@ -59,18 +65,11 @@ public class BulkTimerTriggerAction implements RootAction {
         return "bulk-timer-trigger";
     }
 
-    /**
-     * Stapler 入口：GET 请求到 /bulk-timer-trigger 时渲染 index.jelly
-     */
     public void doIndex(StaplerRequest2 req, StaplerResponse2 rsp) throws Exception {
         Jenkins.get().checkPermission(Jenkins.ADMINISTER);
         req.getView(this, "index").forward(req, rsp);
     }
 
-    /**
-     * 健康检测端点：GET /bulk-timer-trigger/health
-     * 供外部监控或 Jenkins 自身检查插件状态，无需登录即可访问基础状态
-     */
     public void doHealth(StaplerRequest2 req, StaplerResponse2 rsp) throws Exception {
         rsp.setContentType("application/json;charset=UTF-8");
         rsp.setStatus(200);
@@ -84,49 +83,70 @@ public class BulkTimerTriggerAction implements RootAction {
         try {
             jenkins.getAllItems(AbstractProject.class);
             jobAccessible = true;
-        } catch (Throwable t) {
-            message = "unable to access jobs: " + t.getMessage();
+        } catch (Exception e) {
+            message = "unable to access jobs: " + e.getMessage();
         }
 
         try {
-            new TimerTrigger("0 0 * * *");
+            CronTabList.create("0 0 * * *");
             triggerAvailable = true;
-        } catch (Throwable t) {
-            message = "timer trigger unavailable: " + t.getMessage();
+        } catch (Exception e) {
+            message = "timer trigger unavailable: " + e.getMessage();
         }
 
-        String version = "";
+        String version;
         try {
-            hudson.util.VersionNumber vn = jenkins.getVersion();
+            VersionNumber vn = jenkins.getVersion();
             version = (vn != null) ? vn.toString() : "unknown";
-        } catch (Throwable t) {
+        } catch (Exception e) {
             version = "unknown";
         }
 
-        // 简单的 JSON 转义，防止特殊字符破坏输出
-        version = version.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ");
-        message = message.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ");
-
         String json = "{" +
             "\"status\":\"ok\"," +
-            "\"jenkins_version\":\"" + version + "\"," +
+            "\"jenkins_version\":\"" + escapeJson(version) + "\"," +
             "\"permission_ok\":" + permissionOk + "," +
             "\"job_accessible\":" + jobAccessible + "," +
             "\"trigger_available\":" + triggerAvailable + "," +
-            "\"message\":\"" + message + "\"" +
+            "\"message\":\"" + escapeJson(message) + "\"" +
             "}";
         rsp.getWriter().print(json);
+    }
+
+    private static String escapeJson(String value) {
+        if (value == null) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder(value.length() + 8);
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            switch (c) {
+                case '\\' -> sb.append("\\\\");
+                case '"' -> sb.append("\\\"");
+                case '\n' -> sb.append("\\n");
+                case '\r' -> sb.append("\\r");
+                case '\t' -> sb.append("\\t");
+                default -> {
+                    if (c < 0x20) {
+                        sb.append(String.format("\\u%04x", (int) c));
+                    } else {
+                        sb.append(c);
+                    }
+                }
+            }
+        }
+        return sb.toString();
     }
 
     /**
      * 获取默认执行时间（当天晚上 21:00）
      */
     public String getDefaultScheduleTime() {
-        return LocalDate.now().toString() + " 21:00";
+        return LocalDate.now() + " 21:00";
     }
 
     /**
-     * 搜索匹配的 Job（供 Jelly 页面展示）
+     * 搜索匹配的 Job（供 Jelly 页面展示），按名称排序保证结果稳定。
      *
      * 模糊匹配规则：输入按分隔符（英文/中文逗号、分号、顿号、竖线、空白）拆成多个关键字，
      * Job 全名包含任一关键字即命中（不区分大小写，关键字可出现在名称任意位置，不限于开头）。
@@ -135,47 +155,43 @@ public class BulkTimerTriggerAction implements RootAction {
     public List<JobMatch> searchJobs(String pattern) {
         List<JobMatch> result = new ArrayList<>();
         List<String> keywords = parseKeywords(pattern);
-        Jenkins jenkins = Jenkins.get();
-        for (AbstractProject<?, ?> job : jenkins.getAllItems(AbstractProject.class)) {
+        for (AbstractProject<?, ?> job : Jenkins.get().getAllItems(AbstractProject.class)) {
             if (matchesKeywords(job.getFullName(), keywords)) {
-                String currentCron = "";
-                for (Trigger<?> t : job.getTriggers().values()) {
-                    if (t instanceof TimerTrigger) {
-                        currentCron = ((TimerTrigger) t).getSpec();
-                        break;
-                    }
-                }
-                result.add(new JobMatch(job.getFullName(), currentCron));
+                result.add(new JobMatch(job.getFullName(), getCurrentCron(job)));
             }
         }
+        result.sort((a, b) -> String.CASE_INSENSITIVE_ORDER.compare(a.getName(), b.getName()));
         return result;
     }
 
-    /**
-     * 将用户输入解析为关键字列表（已转小写），空输入返回空列表
-     */
+    private static String getCurrentCron(AbstractProject<?, ?> job) {
+        for (Trigger<?> trigger : job.getTriggers().values()) {
+            if (trigger instanceof TimerTrigger timerTrigger) {
+                return timerTrigger.getSpec();
+            }
+        }
+        return "";
+    }
+
     private static List<String> parseKeywords(String pattern) {
         List<String> keywords = new ArrayList<>();
         if (pattern == null) {
             return keywords;
         }
-        for (String token : pattern.split("[,，;；、|\\s]+")) {
-            String kw = token.trim();
+        for (String token : pattern.split(KEYWORD_SPLIT_REGEX)) {
+            String kw = token.trim().toLowerCase(Locale.ROOT);
             if (!kw.isEmpty()) {
-                keywords.add(kw.toLowerCase());
+                keywords.add(kw);
             }
         }
         return keywords;
     }
 
-    /**
-     * 模糊匹配：关键字列表为空时命中全部；否则 Job 全名包含任一关键字即命中（不区分大小写）
-     */
     private static boolean matchesKeywords(String fullName, List<String> keywords) {
         if (keywords.isEmpty()) {
             return true;
         }
-        String lowerName = fullName.toLowerCase();
+        String lowerName = fullName.toLowerCase(Locale.ROOT);
         for (String kw : keywords) {
             if (lowerName.contains(kw)) {
                 return true;
@@ -184,9 +200,6 @@ public class BulkTimerTriggerAction implements RootAction {
         return false;
     }
 
-    /**
-     * 预览执行计划：验证时间、生成 Cron、展示确认页
-     */
     @POST
     public void doPreview(StaplerRequest2 req, StaplerResponse2 rsp) throws Exception {
         Jenkins.get().checkPermission(Jenkins.ADMINISTER);
@@ -200,7 +213,6 @@ public class BulkTimerTriggerAction implements RootAction {
             return;
         }
 
-        // 验证时间格式
         LocalDateTime scheduleTime;
         try {
             if (timeStr == null || timeStr.trim().isEmpty()) {
@@ -212,16 +224,13 @@ public class BulkTimerTriggerAction implements RootAction {
             return;
         }
 
-        // 时间调整策略
         boolean adjusted = false;
         LocalDateTime now = LocalDateTime.now();
         if (scheduleTime.isBefore(now)) {
             if (scheduleTime.getYear() == now.getYear()
                     && scheduleTime.getMonthValue() == now.getMonthValue()) {
-                // 本月，时间已过 → 本月第二天
                 scheduleTime = scheduleTime.plusDays(1);
             } else {
-                // 非本月，且是过去 → 本月本日 21:00（若已过则明天 21:00）
                 scheduleTime = now.withHour(21).withMinute(0).withSecond(0).withNano(0);
                 if (scheduleTime.isBefore(now)) {
                     scheduleTime = scheduleTime.plusDays(1);
@@ -230,8 +239,7 @@ public class BulkTimerTriggerAction implements RootAction {
             adjusted = true;
         }
 
-        // 生成 Cron 表达式（每年该日期执行）
-        String cron = String.format("%d %d %d %d *",
+        String cron = String.format(Locale.ROOT, "%d %d %d %d *",
             scheduleTime.getMinute(),
             scheduleTime.getHour(),
             scheduleTime.getDayOfMonth(),
@@ -248,9 +256,6 @@ public class BulkTimerTriggerAction implements RootAction {
         req.getView(this, "preview").forward(req, rsp);
     }
 
-    /**
-     * 表单提交处理（真正执行设置）
-     */
     @POST
     public void doApply(StaplerRequest2 req, StaplerResponse2 rsp) throws Exception {
         Jenkins.get().checkPermission(Jenkins.ADMINISTER);
@@ -259,65 +264,60 @@ public class BulkTimerTriggerAction implements RootAction {
         String[] selectedJobs = req.getParameterValues("selectedJobs");
         boolean doReload = "on".equals(req.getParameter("reload"));
 
-        if (cron == null || cron.isEmpty() || selectedJobs == null || selectedJobs.length == 0) {
+        if (cron == null || cron.trim().isEmpty() || selectedJobs == null || selectedJobs.length == 0) {
             rsp.sendRedirect(".");
             return;
         }
 
+        cron = cron.trim();
+        try {
+            CronTabList.create(cron);
+        } catch (Exception e) {
+            LOGGER.log(Level.WARNING, "Invalid cron expression rejected: " + cron, e);
+            rsp.sendRedirect(buildRedirectUrl("invalid_cron", null, null));
+            return;
+        }
+
         Jenkins jenkins = Jenkins.get();
-        int success = 0;
-        int fail = 0;
+        List<String> successJobs = new ArrayList<>();
+        List<String> failJobs = new ArrayList<>();
 
         for (String jobName : selectedJobs) {
             AbstractProject<?, ?> job = jenkins.getItemByFullName(jobName, AbstractProject.class);
             if (job == null) {
-                fail++;
+                failJobs.add(jobName);
                 continue;
             }
             try {
-                // 移除旧的 TimerTrigger
-                List<TriggerDescriptor> toRemove = new ArrayList<>();
-                for (Map.Entry<TriggerDescriptor, Trigger<?>> entry : job.getTriggers().entrySet()) {
-                    if (entry.getValue() instanceof TimerTrigger) {
-                        toRemove.add(entry.getKey());
-                    }
-                }
-                for (TriggerDescriptor td : toRemove) {
-                    job.removeTrigger(td);
-                }
-
-                // 添加新的 TimerTrigger（5 字段 cron：分 时 日 月 星期）
+                removeTimerTriggers(job);
                 job.addTrigger(new TimerTrigger(cron));
                 job.save();
-                success++;
+                successJobs.add(jobName);
             } catch (Exception e) {
-                LOGGER.warning("Failed to set trigger for " + jobName + ": " + e);
-                e.printStackTrace();
-                fail++;
+                LOGGER.log(Level.WARNING, "Failed to set trigger for " + jobName, e);
+                failJobs.add(jobName);
             }
         }
 
-        rsp.sendRedirect(".?result=done&success=" + success + "&fail=" + fail);
+        String nextExecutionTime = formatPlannedTime(cron);
 
-        // Reload Jenkins 在后台异步执行，避免阻塞当前 HTTP 响应导致 403
-        if (success > 0 && doReload) {
-            final Jenkins j = jenkins;
-            new Thread("bulk-timer-trigger-reload") {
-                @Override
-                public void run() {
-                    try {
-                        Thread.sleep(2000);
-                        j.reload();
-                    } catch (Exception e) {
-                        LOGGER.warning("Background reload failed: " + e.getMessage());
-                    }
-                }
-            }.start();
+        req.setAttribute("cron", cron);
+        req.setAttribute("scheduleTime", nextExecutionTime);
+        req.setAttribute("successJobs", successJobs);
+        req.setAttribute("failJobs", failJobs);
+        req.setAttribute("jobCount", successJobs.size());
+        boolean reloadScheduled = !successJobs.isEmpty() && doReload;
+        req.setAttribute("reloadScheduled", reloadScheduled);
+
+        req.getView(this, "result").forward(req, rsp);
+
+        if (reloadScheduled) {
+            scheduleReload(jenkins);
         }
     }
 
     /**
-     * 清空所有匹配 Job 的定时构建设置
+     * 清空匹配 Job 的定时构建设置
      */
     @POST
     public void doClearAll(StaplerRequest2 req, StaplerResponse2 rsp) throws Exception {
@@ -329,7 +329,6 @@ public class BulkTimerTriggerAction implements RootAction {
         Jenkins jenkins = Jenkins.get();
         int success = 0;
         int fail = 0;
-
         List<String> keywords = parseKeywords(pattern);
 
         for (AbstractProject<?, ?> job : jenkins.getAllItems(AbstractProject.class)) {
@@ -337,43 +336,74 @@ public class BulkTimerTriggerAction implements RootAction {
                 continue;
             }
             try {
-                List<TriggerDescriptor> toRemove = new ArrayList<>();
-                for (Map.Entry<TriggerDescriptor, Trigger<?>> entry : job.getTriggers().entrySet()) {
-                    if (entry.getValue() instanceof TimerTrigger) {
-                        toRemove.add(entry.getKey());
-                    }
-                }
-                if (!toRemove.isEmpty()) {
-                    for (TriggerDescriptor td : toRemove) {
-                        job.removeTrigger(td);
-                    }
+                if (removeTimerTriggers(job)) {
                     job.save();
                     success++;
                 }
             } catch (Exception e) {
-                LOGGER.warning("Failed to clear trigger for " + job.getFullName() + ": " + e);
-                e.printStackTrace();
+                LOGGER.log(Level.WARNING, "Failed to clear trigger for " + job.getFullName(), e);
                 fail++;
             }
         }
 
         rsp.sendRedirect(".?result=done&success=" + success + "&fail=" + fail);
 
-        // Reload Jenkins 在后台异步执行，避免阻塞当前 HTTP 响应导致 403
         if (success > 0 && doReload) {
-            final Jenkins j = jenkins;
-            new Thread("bulk-timer-trigger-reload") {
-                @Override
-                public void run() {
-                    try {
-                        Thread.sleep(2000);
-                        j.reload();
-                    } catch (Exception e) {
-                        LOGGER.warning("Background reload failed: " + e.getMessage());
-                    }
-                }
-            }.start();
+            scheduleReload(jenkins);
         }
+    }
+
+    /**
+     * 移除 Job 下所有 TimerTrigger；返回是否有移除（仅在有移除时调用方才需要 save）。
+     */
+    private static boolean removeTimerTriggers(AbstractProject<?, ?> job) throws Exception {
+        List<TriggerDescriptor> toRemove = new ArrayList<>();
+        for (Map.Entry<TriggerDescriptor, Trigger<?>> entry : job.getTriggers().entrySet()) {
+            if (entry.getValue() instanceof TimerTrigger) {
+                toRemove.add(entry.getKey());
+            }
+        }
+        for (TriggerDescriptor td : toRemove) {
+            job.removeTrigger(td);
+        }
+        return !toRemove.isEmpty();
+    }
+
+    private static String formatPlannedTime(String cron) {
+        String[] parts = cron.split("\\s+");
+        if (parts.length == 5) {
+            try {
+                int minute = Integer.parseInt(parts[0]);
+                int hour = Integer.parseInt(parts[1]);
+                int day = Integer.parseInt(parts[2]);
+                int month = Integer.parseInt(parts[3]);
+                LocalDateTime next = LocalDateTime.of(
+                    LocalDate.of(LocalDate.now().getYear(), month, day),
+                    LocalTime.of(hour, minute));
+                if (!next.isAfter(LocalDateTime.now())) {
+                    next = next.plusYears(1);
+                }
+                return next.format(DISPLAY_FMT);
+            } catch (DateTimeException | NumberFormatException ignored) {
+                // 非固定数值字段时回退显示 Cron 表达式
+            }
+        }
+        return cron;
+    }
+
+    private static void scheduleReload(Jenkins jenkins) {
+        Thread thread = new Thread(() -> {
+            try {
+                Thread.sleep(RELOAD_DELAY_MS);
+                jenkins.reload();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } catch (Exception e) {
+                LOGGER.log(Level.WARNING, "Background reload failed", e);
+            }
+        }, "bulk-timer-trigger-reload");
+        thread.setDaemon(true);
+        thread.start();
     }
 
     private String buildRedirectUrl(String error, String timeStr, String pattern) {

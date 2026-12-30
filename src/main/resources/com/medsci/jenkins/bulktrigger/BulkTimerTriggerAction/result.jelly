@@ -1,0 +1,188 @@
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core" xmlns:l="/lib/layout">
+  <l:layout title="Bulk Timer Trigger - 执行结果" permission="${app.ADMINISTER}">
+    <l:main-panel>
+      <style>
+        .bulk-trigger-wrap {
+          font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+          max-width: 1200px;
+        }
+        .bulk-trigger-wrap h1 {
+          font-size: 24px;
+          font-weight: 600;
+          margin-bottom: 4px;
+          display: flex;
+          align-items: center;
+          gap: 10px;
+        }
+        .bulk-trigger-wrap h1 .big-icon {
+          font-size: 30px;
+          line-height: 1;
+        }
+        .bulk-trigger-wrap .info-card {
+          background: #f6f8fa;
+          padding: 14px 18px;
+          border-radius: 8px;
+          margin-bottom: 18px;
+          border: 1px solid #e5e5e5;
+        }
+        .bulk-trigger-wrap .info-card p {
+          margin: 0 0 6px 0;
+          font-size: 14px;
+          color: #333;
+        }
+        .bulk-trigger-wrap .info-card code {
+          background: #fff;
+          padding: 2px 8px;
+          border-radius: 4px;
+          border: 1px solid #d0d7de;
+          font-size: 13px;
+        }
+        .bulk-trigger-wrap .info-card .sub-hint {
+          font-size: 12px;
+          color: #666;
+          margin: 6px 0 0 0;
+        }
+        .bulk-trigger-wrap .result-count {
+          font-size: 15px;
+          font-weight: 600;
+          margin-bottom: 10px;
+          color: #1a1a1a;
+        }
+        .bulk-trigger-wrap table.jenkins-table {
+          font-size: 13px;
+          margin-bottom: 16px;
+        }
+        .bulk-trigger-wrap table.jenkins-table th,
+        .bulk-trigger-wrap table.jenkins-table td {
+          padding: 6px 10px;
+          line-height: 1.4;
+        }
+        .bulk-trigger-wrap .action-bar {
+          display: flex;
+          align-items: center;
+          gap: 12px;
+          margin-top: 16px;
+          flex-wrap: wrap;
+        }
+        .bulk-trigger-wrap .green-btn {
+          height: 40px;
+          padding: 0 24px;
+          font-size: 15px;
+          white-space: nowrap;
+          background: #2ea44f;
+          color: #fff;
+          border: none;
+          border-radius: 8px;
+          cursor: pointer;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          gap: 6px;
+          text-decoration: none;
+        }
+        .bulk-trigger-wrap .green-btn:hover {
+          background: #25853f;
+          color: #fff;
+          text-decoration: none;
+        }
+        .bulk-trigger-wrap .alert {
+          font-size: 13px;
+          padding: 10px 14px;
+          border-radius: 6px;
+          margin-bottom: 14px;
+        }
+        .bulk-trigger-wrap .alert-success {
+          background: #e8f5e9;
+          border: 1px solid #a5d6a7;
+          color: #2e7d32;
+        }
+        .bulk-trigger-wrap .alert-danger {
+          background: #ffeaea;
+          border: 1px solid #ffc8c8;
+          color: #c62828;
+        }
+        .bulk-trigger-wrap .alert-warning {
+          background: #fff8e1;
+          border: 1px solid #ffe082;
+          color: #ef6c00;
+        }
+      </style>
+
+      <div class="bulk-trigger-wrap">
+        <h1>
+          <span class="big-icon">✅</span>
+          执行结果
+        </h1>
+
+        <div class="alert alert-success">
+          操作完成 — 成功设置: ${request.getAttribute('successJobs').size()} 个，失败: ${request.getAttribute('failJobs').size()} 个
+        </div>
+
+        <j:if test="${request.getAttribute('reloadScheduled')}">
+          <div class="alert alert-warning">
+            🔄 已安排在后台自动 Reload Jenkins，若页面短暂不可访问请稍后刷新。
+          </div>
+        </j:if>
+
+        <div class="info-card">
+          <p><b>计划执行时间：</b> ${request.getAttribute('scheduleTime')}</p>
+          <p><b>设置的 Cron：</b> <code>${request.getAttribute('cron')}</code></p>
+          <p class="sub-hint">💡 设置后，以下 Job 将每年在该日期自动触发构建。</p>
+        </div>
+
+        <j:set var="successJobs" value="${request.getAttribute('successJobs')}"/>
+        <j:if test="${!successJobs.isEmpty()}">
+          <div class="result-count">已设置的工程项目（共 ${successJobs.size()} 个）及计划执行时间</div>
+          <table class="jenkins-table">
+            <thead>
+              <tr>
+                <th style="width:50px;">序号</th>
+                <th>工程项目名称</th>
+                <th style="width:240px;">计划执行时间</th>
+              </tr>
+            </thead>
+            <tbody>
+              <j:forEach var="jobName" items="${successJobs}" indexVar="idx">
+                <tr>
+                  <td>${idx + 1}</td>
+                  <td>${jobName}</td>
+                  <td>${request.getAttribute('scheduleTime')}</td>
+                </tr>
+              </j:forEach>
+            </tbody>
+          </table>
+        </j:if>
+
+        <j:set var="failJobs" value="${request.getAttribute('failJobs')}"/>
+        <j:if test="${!failJobs.isEmpty()}">
+          <div class="alert alert-danger">
+            ❌ 以下 ${failJobs.size()} 个工程项目设置失败（可能已被删除或无权限），详情可查看 Jenkins 系统日志：
+          </div>
+          <table class="jenkins-table">
+            <thead>
+              <tr>
+                <th style="width:50px;">序号</th>
+                <th>工程项目名称</th>
+                <th style="width:240px;">状态</th>
+              </tr>
+            </thead>
+            <tbody>
+              <j:forEach var="jobName" items="${failJobs}" indexVar="idx">
+                <tr>
+                  <td>${idx + 1}</td>
+                  <td>${jobName}</td>
+                  <td>设置失败</td>
+                </tr>
+              </j:forEach>
+            </tbody>
+          </table>
+        </j:if>
+
+        <div class="action-bar">
+          <a href="." class="green-btn">↩ 返回继续设置</a>
+        </div>
+      </div>
+    </l:main-panel>
+  </l:layout>
+</j:jelly>

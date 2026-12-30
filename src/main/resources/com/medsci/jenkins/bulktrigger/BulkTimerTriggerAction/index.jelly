@@ -97,14 +97,6 @@
           margin-bottom: 6px;
           color: #1a1a1a;
         }
-        .bulk-trigger-wrap table.jenkins-table {
-          font-size: 13px;
-        }
-        .bulk-trigger-wrap table.jenkins-table th,
-        .bulk-trigger-wrap table.jenkins-table td {
-          padding: 6px 10px;
-          line-height: 1.4;
-        }
         .bulk-trigger-wrap .action-bar {
           display: flex;
           align-items: center;
@@ -232,6 +224,11 @@
                 ❌ 请至少选择一个 Job。
               </div>
             </j:when>
+            <j:when test="${error.equals('invalid_cron')}">
+              <div class="alert alert-danger">
+                ❌ 生成的 Cron 表达式不合法，请重新检查执行时间后再试。
+              </div>
+            </j:when>
           </j:choose>
         </j:if>
 
@@ -273,7 +270,7 @@
             </j:otherwise>
           </j:choose>
 
-          <form method="post" action="preview">
+          <form method="post" action="preview" id="previewForm">
             <input type="hidden" name="${h.getCrumbRequestField()}" value="${h.getCrumb(request)}"/>
             <input type="hidden" name="pattern" value="${pattern}"/>
 
@@ -294,19 +291,16 @@
 
             <div style="margin-bottom:8px;">
               <label style="font-size:13px; color:#444;">
-                <input type="checkbox" id="selectAll" onclick="
-                  event.stopPropagation();
-                  var boxes = document.getElementsByName('selectedJobs');
-                  for (var i=0; i&lt;boxes.length; i++) boxes[i].checked = this.checked;
-                "/>
+                <input type="checkbox" id="selectAll" checked="checked"/>
                 全选 / 取消全选
               </label>
+              <span class="hint" id="selectedCount"></span>
             </div>
 
             <div class="job-grid">
               <j:forEach var="job" items="${matched}">
                 <div class="job-card" title="${job.name}">
-                  <input type="checkbox" name="selectedJobs" value="${job.name}"/>
+                  <input type="checkbox" name="selectedJobs" value="${job.name}" checked="checked"/>
                   <div class="job-info">
                     <span class="job-name">${job.name}</span>
                     <j:choose>
@@ -366,11 +360,63 @@
           input.addEventListener('change', updateChineseTime);
         }
         updateChineseTime();
+
+        var selectAll = document.getElementById('selectAll');
+        var boxes = document.getElementsByName('selectedJobs');
+
+        function syncSelectAll() {
+          var checkedCount = 0;
+          for (var i = 0; i &lt; boxes.length; i++) {
+            if (boxes[i].checked) checkedCount++;
+          }
+          if (selectAll) {
+            selectAll.checked = boxes.length &gt; 0 &amp;&amp; checkedCount === boxes.length;
+            selectAll.indeterminate = checkedCount &gt; 0 &amp;&amp; checkedCount &lt; boxes.length;
+          }
+          var countLabel = document.getElementById('selectedCount');
+          if (countLabel) {
+            countLabel.textContent = '（已选 ' + checkedCount + ' / 共 ' + boxes.length + ' 个）';
+          }
+        }
+
+        if (selectAll) {
+          selectAll.addEventListener('change', function() {
+            for (var i = 0; i &lt; boxes.length; i++) {
+              boxes[i].checked = selectAll.checked;
+            }
+            syncSelectAll();
+          });
+        }
+        for (var i = 0; i &lt; boxes.length; i++) {
+          boxes[i].addEventListener('change', syncSelectAll);
+        }
+        syncSelectAll();
+
+        var previewForm = document.getElementById('previewForm');
+        if (previewForm) {
+          previewForm.addEventListener('submit', function(e) {
+            var hasChecked = false;
+            for (var i = 0; i &lt; boxes.length; i++) {
+              if (boxes[i].checked) { hasChecked = true; break; }
+            }
+            if (!hasChecked) {
+              e.preventDefault();
+              alert('请至少勾选一个 Job。');
+            }
+          });
+        }
+
+        var clearForm = document.getElementById('clearForm');
+        if (clearForm) {
+          clearForm.addEventListener('submit', function(e) {
+            if (!confirm('确认清空当前匹配的 ${matched.size()} 个 Job（含未勾选的）的所有定时构建设置？此操作不可恢复。')) {
+              e.preventDefault();
+            }
+          });
+        }
       })();
       function confirmClear() {
-        if (confirm('确认清空当前匹配 Job 的定时构建设置？此操作不可恢复。')) {
-          document.getElementById('clearForm').submit();
-        }
+        document.getElementById('clearForm').submit();
         return false;
       }
       </script>
