@@ -50,12 +50,12 @@
           color: #1a1a1a;
         }
         .bulk-trigger-wrap table.jenkins-table {
-          font-size: 13px;
+          font-size: 14px;
         }
         .bulk-trigger-wrap table.jenkins-table th,
         .bulk-trigger-wrap table.jenkins-table td {
-          padding: 6px 10px;
-          line-height: 1.4;
+          padding: 8px 12px;
+          line-height: 1.45;
         }
         .bulk-trigger-wrap .action-bar {
           display: flex;

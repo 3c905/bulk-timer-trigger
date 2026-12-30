@@ -5,7 +5,7 @@
       <style>
         .bulk-trigger-wrap {
           font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-          max-width: 1200px;
+          max-width: 1360px;
         }
         .bulk-trigger-wrap h1 {
           font-size: 26px;
@@ -38,18 +38,18 @@
           flex-wrap: wrap;
         }
         .bulk-trigger-wrap .search-row input[type="text"] {
-          font-size: 16px;
+          font-size: 15px;
           padding: 8px 14px;
           border: 1px solid #d0d7de;
           border-radius: 8px;
-          min-width: 320px;
-          height: 48px;
+          min-width: 340px;
+          height: 42px;
           box-sizing: border-box;
         }
         .bulk-trigger-wrap .green-btn {
-          height: 48px;
-          padding: 0 28px;
-          font-size: 16px;
+          height: 42px;
+          padding: 0 24px;
+          font-size: 15px;
           white-space: nowrap;
           background: #2ea44f;
           color: #fff;
@@ -76,17 +76,30 @@
           margin-bottom: 8px;
           flex-wrap: wrap;
         }
-        .bulk-trigger-wrap .time-row input[type="text"] {
+        .bulk-trigger-wrap .time-row input[type="datetime-local"] {
           font-size: 16px;
           padding: 6px 12px;
           border: 1px solid #d0d7de;
           border-radius: 6px;
-          width: 200px;
+          width: 250px;
           height: 40px;
           box-sizing: border-box;
         }
+        .bulk-trigger-wrap .preset-btn {
+          height: 40px;
+          padding: 0 14px;
+          font-size: 13px;
+          color: #2ea44f;
+          background: #f0faf2;
+          border: 1px solid #b7dfc1;
+          border-radius: 6px;
+          cursor: pointer;
+        }
+        .bulk-trigger-wrap .preset-btn:hover {
+          background: #e2f4e7;
+        }
         .bulk-trigger-wrap .chinese-time {
-          font-size: 18px;
+          font-size: 16px;
           font-weight: 700;
           color: #d32f2f;
           margin-left: 8px;
@@ -105,9 +118,9 @@
           flex-wrap: wrap;
         }
         .bulk-trigger-wrap .action-bar .green-btn {
-          height: 48px;
-          padding: 0 28px;
-          font-size: 16px;
+          height: 42px;
+          padding: 0 24px;
+          font-size: 15px;
         }
         .bulk-trigger-wrap .cron-ref {
           color: #666;
@@ -124,22 +137,29 @@
         }
         .bulk-trigger-wrap .job-grid {
           display: grid;
-          grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-          gap: 6px;
-          margin-bottom: 8px;
+          grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+          gap: 8px;
+          margin-bottom: 10px;
         }
         .bulk-trigger-wrap .job-card {
           display: flex;
           align-items: center;
-          gap: 6px;
-          padding: 6px 8px;
+          gap: 8px;
+          padding: 8px 10px;
           border: 1px solid #e1e4e8;
           border-radius: 8px;
           background: #fafbfc;
-          transition: background 0.15s ease;
+          transition: background 0.15s ease, border-color 0.15s ease;
+          cursor: pointer;
+          user-select: none;
         }
         .bulk-trigger-wrap .job-card:hover {
           background: #f0f3f6;
+          border-color: #c8d0d8;
+        }
+        .bulk-trigger-wrap .job-card.checked {
+          background: #f0faf2;
+          border-color: #7cc48e;
         }
         .bulk-trigger-wrap .job-card input[type="checkbox"] {
           flex-shrink: 0;
@@ -152,24 +172,27 @@
           min-width: 0;
           display: flex;
           flex-direction: column;
-          gap: 1px;
+          gap: 2px;
         }
         .bulk-trigger-wrap .job-card .job-name {
-          font-size: 15px;
-          font-weight: 700;
+          font-size: 14px;
+          font-weight: 600;
           color: #1a1a1a;
           word-break: break-all;
+          line-height: 1.35;
         }
         .bulk-trigger-wrap .job-card .job-cron {
-          font-size: 14px;
+          font-family: Consolas, "SFMono-Regular", Menlo, monospace;
+          font-size: 12px;
           font-weight: 600;
           white-space: nowrap;
           overflow: hidden;
           text-overflow: ellipsis;
-          padding: 1px 4px;
+          padding: 1px 6px;
           border-radius: 4px;
           display: inline-block;
-          margin-top: 1px;
+          width: fit-content;
+          margin-top: 2px;
         }
         .bulk-trigger-wrap .job-card .job-cron.set {
           color: #1b5e20;
@@ -279,14 +302,16 @@
               <j:set var="timeParam" value="${request.getParameter('time')}"/>
               <j:choose>
                 <j:when test="${timeParam != null}">
-                  <input type="text" id="triggerTime" name="scheduleTime" value="${timeParam}" placeholder="YYYY-MM-DD HH:mm" size="20"/>
+                  <input type="datetime-local" id="triggerTime" name="scheduleTime" value="${timeParam.replace(' ', 'T')}" step="60"/>
                 </j:when>
                 <j:otherwise>
-                  <input type="text" id="triggerTime" name="scheduleTime" value="${it.defaultScheduleTime}" placeholder="YYYY-MM-DD HH:mm" size="20"/>
+                  <input type="datetime-local" id="triggerTime" name="scheduleTime" value="${it.defaultScheduleTime.replace(' ', 'T')}" step="60"/>
                 </j:otherwise>
               </j:choose>
+              <button type="button" class="preset-btn" id="presetTonight" title="设置为今天晚上 21:00">今晚 21:00</button>
+              <button type="button" class="preset-btn" id="presetTomorrowNight" title="设置为明天晚上 21:00">明晚 21:00</button>
               <span class="chinese-time" id="chineseTimeDisplay"></span>
-              <span class="hint">格式：YYYY-MM-DD HH:mm，默认当年该日 21:00。设置后每年此日期自动触发构建。</span>
+              <span class="hint">点击右侧日历图标用鼠标选择日期和时间（也可手动输入），默认当天 21:00。设置后每年此日期自动触发构建。</span>
             </div>
 
             <div style="margin-bottom:8px;">
@@ -347,9 +372,10 @@
           var display = document.getElementById('chineseTimeDisplay');
           if (!input || !display) return;
           var val = input.value.trim();
-          var m = val.match(/^(\d{4})-(\d{1,2})-(\d{1,2})\s+(\d{1,2}):(\d{2})$/);
+          var m = val.match(/^(\d{4})-(\d{1,2})-(\d{1,2})[T\s]+(\d{1,2}):(\d{2})$/);
           if (m) {
-            display.textContent = '（' + parseInt(m[1],10) + '年' + parseInt(m[2],10) + '月' + parseInt(m[3],10) + '日' + parseInt(m[4],10) + '点）';
+            var min = parseInt(m[5], 10);
+            display.textContent = '（' + parseInt(m[1],10) + '年' + parseInt(m[2],10) + '月' + parseInt(m[3],10) + '日' + parseInt(m[4],10) + '点' + (min &gt; 0 ? min + '分' : '') + '）';
           } else {
             display.textContent = '';
           }
@@ -359,6 +385,19 @@
           input.addEventListener('input', updateChineseTime);
           input.addEventListener('change', updateChineseTime);
         }
+
+        function setPreset(dayOffset) {
+          if (!input) return;
+          var d = new Date();
+          d.setDate(d.getDate() + dayOffset);
+          function pad(n) { return (n &lt; 10 ? '0' : '') + n; }
+          input.value = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T21:00';
+          updateChineseTime();
+        }
+        var tonightBtn = document.getElementById('presetTonight');
+        if (tonightBtn) tonightBtn.addEventListener('click', function() { setPreset(0); });
+        var tomorrowNightBtn = document.getElementById('presetTomorrowNight');
+        if (tomorrowNightBtn) tomorrowNightBtn.addEventListener('click', function() { setPreset(1); });
         updateChineseTime();
 
         var selectAll = document.getElementById('selectAll');
@@ -368,6 +407,11 @@
           var checkedCount = 0;
           for (var i = 0; i &lt; boxes.length; i++) {
             if (boxes[i].checked) checkedCount++;
+            var card = boxes[i].parentNode;
+            if (card &amp;&amp; card.classList) {
+              if (boxes[i].checked) card.classList.add('checked');
+              else card.classList.remove('checked');
+            }
           }
           if (selectAll) {
             selectAll.checked = boxes.length &gt; 0 &amp;&amp; checkedCount === boxes.length;
@@ -389,6 +433,17 @@
         }
         for (var i = 0; i &lt; boxes.length; i++) {
           boxes[i].addEventListener('change', syncSelectAll);
+        }
+        var jobCards = document.getElementsByClassName('job-card');
+        for (var c = 0; c &lt; jobCards.length; c++) {
+          jobCards[c].addEventListener('click', function(e) {
+            if (e.target &amp;&amp; e.target.type === 'checkbox') return;
+            var cb = this.getElementsByTagName('input')[0];
+            if (cb) {
+              cb.checked = !cb.checked;
+              syncSelectAll();
+            }
+          });
         }
         syncSelectAll();
 

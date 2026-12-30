@@ -214,11 +214,12 @@ public class BulkTimerTriggerAction implements RootAction {
         }
 
         LocalDateTime scheduleTime;
+        String normalizedTime = timeStr != null ? timeStr.trim().replace('T', ' ') : "";
         try {
-            if (timeStr == null || timeStr.trim().isEmpty()) {
+            if (normalizedTime.isEmpty()) {
                 throw new DateTimeParseException("Empty time", "", 0);
             }
-            scheduleTime = LocalDateTime.parse(timeStr.trim(), INPUT_FMT);
+            scheduleTime = LocalDateTime.parse(normalizedTime, INPUT_FMT);
         } catch (DateTimeParseException e) {
             rsp.sendRedirect(buildRedirectUrl("invalid_time", timeStr, pattern));
             return;
@@ -249,7 +250,7 @@ public class BulkTimerTriggerAction implements RootAction {
         req.setAttribute("cron", cron);
         req.setAttribute("adjusted", adjusted);
         req.setAttribute("selectedJobs", selectedJobs);
-        req.setAttribute("originalTime", timeStr.trim());
+        req.setAttribute("originalTime", normalizedTime);
         req.setAttribute("jobCount", selectedJobs.length);
         req.setAttribute("reloadParam", req.getParameter("reload"));
 
